@@ -1,116 +1,161 @@
+# src/main.py
+
 import os
 import cv2
 import numpy as np
 
+# LSB
 from src.steganography.lsb_embed import lsb_embed
 from src.steganography.lsb_extract import lsb_extract
+
+# DCT (Robust)
 from src.steganography.dct_embed import dct_embed
 from src.steganography.dct_extract import dct_extract
 
-from src.metrics.psnr import compute_psnr
-from src.metrics.chi_square import chi_square_distance
-from src.metrics.ber import bit_error_rate
+# Metrics
+from src.metrics.psnr import psnr  # If this fails, change to compute_psnr
+from src.metrics.chi_square import chi_square
+from src.metrics.ber import ber
 
-from src.steganalysis.attacks import gaussian_noise
+# Attacks
+from src.attacks.attacks import (
+    apply_gaussian, apply_blur, apply_jpeg,
+    apply_salt_pepper, apply_crop, apply_resize, apply_rotate
+)
+
+COVER_DIR = "data/cover"
+OUTPUT_DIR = "data/stego_images"
+EXTRACT_DIR = "data/extracted"
+
+os.makedirs(OUTPUT_DIR, exist_ok=True)
+os.makedirs(EXTRACT_DIR, exist_ok=True)
 
 
 def main():
-    cover = "data/cover/cover.png"
+
+    print("\n=== IMAGE FORENSICS: LSB vs DCT STEGANOGRAPHY (ROBUST VERSION) ===")
+
+    covers = [f for f in os.listdir(COVER_DIR) if f.endswith(".png")]
+    if not covers:
+        print("No cover images found in data/cover/")
+        return
+
+    cover_path = os.path.join(COVER_DIR, covers[0])
     message = "Hello World!"
 
-    os.makedirs("data/stego_images", exist_ok=True)
-    os.makedirs("data/extracted", exist_ok=True)
-    os.makedirs("data/debug", exist_ok=True)
+    print(f"[+] Using cover: {cover_path}")
+    print(f"[+] Message: {message}")
 
-    # -------------------------------------------------
-    # LSB METHOD
-    # -------------------------------------------------
+    # ================================================================
+    # LSB
+    # ================================================================
+
     print("\n=== LSB STEGANOGRAPHY ===")
-    lsb_out = "data/stego_images/output_lsb.png"
-    lsb_ext = "data/extracted/extracted_lsb.txt"
+    out_lsb = os.path.join(OUTPUT_DIR, "output_lsb.png")
+    out_lsb_extract = os.path.join(EXTRACT_DIR, "extracted_lsb.txt")
 
-    lsb_embed(cover, message, lsb_out)
-    lsb_extract(lsb_out, lsb_ext)
+    lsb_embed(cover_path, message, out_lsb)
+    lsb_extract(out_lsb, out_lsb_extract)
 
-    print(f"[+] LSB embedded/extracted saved.")
+    print("[+] LSB embedded/extracted saved.")
 
-    # -------------------------------------------------
-    # DCT QIM METHOD
-    # -------------------------------------------------
-    print("\n=== DCT STEGANOGRAPHY ===")
-    dct_out = "data/stego_images/output_dct.npy"
-    dct_ext = "data/extracted/extracted_dct.txt"
+    # ================================================================
+    # DCT
+    # ================================================================
 
-    dct_embed(
-        cover,
+    print("\n=== DCT STEGANOGRAPHY (ROBUST QIM HEADER) ===")
+
+    out_dct = os.path.join(OUTPUT_DIR, "output_dct.png")
+    out_dct_extract = os.path.join(EXTRACT_DIR, "extracted_dct.txt")
+
+    dct_out_npy = dct_embed(
+        cover_path,
         message,
-        dct_out,
-        ecc_r=7,
-        R_HEADER_rep=15,
+        out_dct,
+        ecc_r=5,
         Q_payload=8.0,
-        mid_count=15
+        Q_header=8.0,
+        mid_count_payload=15,
+        mid_count_header=15,
+        header_ecc_r=3
     )
 
-    recovered = dct_extract(
-        dct_out,
-        out_path=dct_ext,
-        ecc_r=7,
-        R_HEADER_rep=15,
+    msg_dct = dct_extract(
+        dct_out_npy,
+        out_path=out_dct_extract,
+        ecc_r=5,
         Q_payload=8.0,
-        mid_count=15
+        Q_header=8.0,
+        mid_count_payload=15,
+        mid_count_header=15,
+        header_ecc_r=3
     )
 
-    print(f"[+] DCT embedded/extracted. recovered_len={len(recovered) if recovered else 0}")
+    print(f"[+] DCT embedded/extracted. recovered_len={len(msg_dct)}")
 
-    # -------------------------------------------------
+    # ================================================================
     # METRICS
-    # -------------------------------------------------
+    # ================================================================
+
     print("\n=== METRICS ===")
-    cover_img = cv2.imread(cover, 0)
-    lsb_img = cv2.imread(lsb_out, 0)
-    dct_img = np.load(dct_out).astype(np.uint8)
 
-    psnr_lsb = compute_psnr(cover_img, lsb_img)
-    psnr_dct = compute_psnr(cover_img, dct_img)
-    chi_lsb = chi_square_distance(cover_img, lsb_img)
-    chi_dct = chi_square_distance(cover_img, dct_img)
+    cover = cv2.imread(cover_path, cv2.IMREAD_GRAYSCALE).astype(np.float32)
+    lsb = cv2.imread(out_lsb, cv2.IMREAD_GRAYSCALE).astype(np.float32)
+    dct = np.load(dct_out_npy).astype(np.float32)
 
-    with open(lsb_ext, "r", encoding="utf-8") as f:
-        lsb_recovered = f.read().strip()
+    print(f"LSB PSNR: {psnr(cover, lsb):.4f}")
+    print(f"DCT PSNR: {psnr(cover, dct):.4f}")
 
-    ber_lsb = bit_error_rate(message, lsb_recovered)
-    ber_dct = bit_error_rate(message, recovered)
+    print(f"LSB χ²: {chi_square(cover, lsb):.4f}")
+    print(f"DCT χ²: {chi_square(cover, dct):.4f}")
 
-    print(f"LSB PSNR: {psnr_lsb}")
-    print(f"DCT PSNR: {psnr_dct}")
-    print(f"LSB Chi: {chi_lsb}")
-    print(f"DCT Chi: {chi_dct}")
-    print(f"LSB BER: {ber_lsb}")
-    print(f"DCT BER: {ber_dct}")
+    print(f"LSB BER: {ber(message.encode(), open(out_lsb_extract).read().encode()):.4f}")
+    print(f"DCT BER: {ber(message.encode(), msg_dct.encode()):.4f}")
 
-    # -------------------------------------------------
-    # ATTACK TEST
-    # -------------------------------------------------
+    # ================================================================
+    # QUICK ATTACK CHECKS
+    # ================================================================
+
     print("\n=== QUICK ATTACK CHECK ===")
 
-    noisy = gaussian_noise(dct_img, sigma=8)
+    dct_u8 = dct.astype(np.uint8)
 
-    # critical fix: convert to uint8 before extract
-    noisy_uint8 = np.clip(noisy, 0, 255).astype(np.uint8)
+    ATTACKS = {
+        "gauss_5": lambda im: apply_gaussian(im, 5),
+        "blur_3": lambda im: apply_blur(im, 3),
+        "jpeg_80": lambda im: apply_jpeg(im, 80),
+        "salt_005": lambda im: apply_salt_pepper(im, 0.005),
+        "resize_50": lambda im: apply_resize(im, 0.5),
+        "rotate_1": lambda im: apply_rotate(im, 1)
+    }
 
-    noisy_path = "data/stego_images/tmp_gauss.npy"
-    np.save(noisy_path, noisy_uint8)
+    for name, atk_fn in ATTACKS.items():
+        print(f"\n--- Attack: {name} ---")
 
-    rec_noisy = dct_extract(
-        noisy_path,
-        out_path="data/extracted/tmp_noisy.txt",
-        ecc_r=7,
-        R_HEADER_rep=15,
-        Q_payload=8.0,
-        mid_count=15
-    )
+        attacked = atk_fn(dct_u8)
+        atk_path = os.path.join(OUTPUT_DIR, f"tmp_{name}.png")
+        cv2.imwrite(atk_path, attacked)
 
-    print("Recovered from gaussian (len):", len(rec_noisy) if rec_noisy else 0)
+        try:
+            recovered = dct_extract(
+                atk_path,
+                out_path=os.path.join(EXTRACT_DIR, f"tmp_{name}.txt"),
+                ecc_r=5,
+                Q_payload=8.0,
+                Q_header=8.0,
+                mid_count_payload=15,
+                mid_count_header=15,
+                header_ecc_r=3
+            )
+            print("Recovered length:", len(recovered))
+
+        except Exception as e:
+            print("[!] Extraction failed:", e)
+
+        print("PSNR:", psnr(cover, attacked.astype(np.float32)))
+        print("χ²:", chi_square(cover, attacked.astype(np.float32)))
+
+    print("\n=== DONE ===")
 
 
 if __name__ == "__main__":

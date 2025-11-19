@@ -1,0 +1,35 @@
+# Bytecode
+__pycache__/
+*.pyc
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Debug
+data/debug/
+src/debug/
+
+# ML temp
+data/ml_tmp/
+data/cnn_tmp/
+
+# Attack results
+data/stego_images/tmp_*
+data/stego_images/lsb_*
+data/stego_images/dct_*
+
+# Extracted attack results
+data/extracted/tmp_*
+
+# Results & large outputs
+results/
+
+# temp numpy files
+*.npy
+*.npz
+
+# OS / IDE files
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/

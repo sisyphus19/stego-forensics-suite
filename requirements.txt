@@ -1,0 +1,11 @@
+numpy
+opencv-python
+scipy
+scikit-learn
+matplotlib
+pillow
+tqdm
+pandas
+joblib
+torch>=1.8; extra == "torch"  # optional: install if you want CNN
+torchvision; extra == "torch"

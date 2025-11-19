@@ -1,4 +1,4 @@
-def bit_error_rate(original_text, extracted_text):
+def ber(original_text, extracted_text):
     if len(original_text) == 0:
         return 1.0
 

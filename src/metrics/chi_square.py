@@ -2,7 +2,7 @@
 
 import numpy as np
 
-def chi_square_distance(img1, img2):
+def chi_square(img1, img2):
     """
     Computes Chi-Square distance between two grayscale images using histograms.
     """
